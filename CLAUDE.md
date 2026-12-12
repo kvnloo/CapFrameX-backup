@@ -777,7 +777,9 @@ is exported and the line keeps the process-wide width (`chartLineWidth` in OsdDe
 empty width field, this one and the outline's, shows that pixel as a grey placeholder in the field's
 design units, "0.67 (1 px)" at scale 1.5 (`OsdOnePixelWidthConverter`, 1 / scale; the renderer keeps the
 pixel at every zoom, a typed width grows with it): an empty field looked as if no width were in use
-(2026-11-21). The container scaling, the tile style copy and a change of kind treat it like the outline
+(2026-11-21). It is written like the field, in the culture of Windows (`OsdEditorControl` takes its
+`Language` from `CurrentCulture`; a German Windows reads "0,67 (1 px)"), and the field reads a point or a
+comma; the test checks both cultures. The container scaling, the tile style copy and a change of kind treat it like the outline
 width. The Performance Strip starter sets it since catalog version 35 (1 and 2 design units, see
 "Full-width designs"). The prebuilt core, hooks, layers and Controls must contain this change: a
 Controls build without it rejects designs that set it, older renderers draw one-pixel lines. Tests: OSD
