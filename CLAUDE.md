@@ -1909,13 +1909,49 @@ maintainer, 2026-12-01): take 2.0.1 or build it with `PAWNIO_UNRESTRICTED`. The 
 release **0.2.12** (2026-11-17), byte for byte; only `IntelMSR.bin` differs from 0.2.11. To update,
 download the release's `release_<x>.zip`, compare its SHA-256 with the digest GitHub lists, replace the
 `.bin` files and record the release here. CapFrameX loads AMDFamily0F/10/17, IntelMCHBAR, IntelMSR,
-IntelOOBMSM, Nvidia, RyzenSMU, the three SMBus modules of the DIMM temperatures (`RAMSPDToolkitDriver`:
-I801, PIIX4, NCT6793) and, with the motherboard group (off in CapFrameX), LpcIO and LpcACPIEC; the
-others are embedded but never loaded.
+IntelOOBMSM, Nvidia, RyzenSMU, the four SMBus modules of the DIMMs (`PawnIoMemoryModuleSet`: I801,
+PIIX4, NCT6793, IntelSkylakeIMC) and, with the motherboard group (off in CapFrameX), LpcIO and
+LpcACPIEC; the others are embedded but never loaded.
 
 `PawnIo.Execute`, and so `IntelMsr.ReadMsr`, returns zeros and no error when the module is not loaded
 (no administrator rights) or refuses a call (an MSR off its allow-list, a #GP). Where 0 is a valid
 value, read through `ExecuteHr`, for MSRs `IntelMsr.TryReadMsr`.
+
+### DIMMs: BlackSharp.Hardware.Memory over PawnIO
+
+The DIMMs (`MemoryGroup`, `DimmMemory`) come from `BlackSharp.Hardware.Memory` (1.0.4, 2026-12-10), the
+successor of RAMSPDToolkit, whose author stopped it with 1.6.4 (README of 2026-12-10). The library
+depends on `BlackSharp.Driver`, which carries a kernel driver of its own (HAWK, attestation-signed,
+embedded in `BlackSharp.Driver.dll`) and installs it in `DriverDevice.TryOpen`. CapFrameX never calls
+that: it hands the library an `IMemorySMBusTransport` over the PawnIO SMBus modules (`PawnIo/Memory`,
+adapted from LibreHardwareMonitor's `KernelDriver/PawnIo/Memory` of its pull request 2666). The modules
+load in the order I801, PIIX4 port 0, PIIX4 port 1, NCT6793, Skylake IMC; that is the order of the
+controllers and so of the slot numbers (controller position × 8 + SPD address − 0x50). Every transfer
+holds the system-wide SMBus mutex (`Access_SMBUS.HTP.Method`, `DriverHardwareAccessMutexes`).
+
+Discovery reads the SPD of every module once (`MemoryHardwareProvider.DiscoverMemoryHardware`), without
+PMIC telemetry, which needs writes to select the ADC channels, and without a first temperature. After
+that only the temperatures are read, by `DimmTemperatureReader`: one word per module and
+`TemperatureRefreshInterval` (2 s, the phases spread over the modules), MR49/MR50 of the SPD5118 hub on
+DDR5, register 5 of the JC-42.4 sensor on DDR3 and DDR4. The library's own refresh writes the page
+register MR11 before every DDR5 temperature, a second transfer, although the hub registers do not depend
+on the page. The identifiers are those of the RAMSPDToolkit versions: `/memory/dimm/<slot>`, the
+temperature's index is the slot, the capacity's 15 on DDR5 and 18 otherwise, the name
+"<vendor> - <part number> (#<slot>)". The library would write its errors to
+`%LOCALAPPDATA%\BlackSharp\Logs`; `MemoryGroup` switches its log off and writes the controllers and
+modules to CapFrameX.log (`Memory: …`).
+
+Checked on the development PC (9800X3D, 2 × G.Skill DDR5 in slots 1 and 3, 2026-12-12): the same names
+and identifiers as with RAMSPDToolkit, 39 °C, a temperature read 0.6 to 0.7 ms (at most 1.2 ms), no
+HAWK service and no BlackSharp log folder. The discovery takes 634 ms instead of about 0.4 s: the library
+reads the whole SPD at discovery, and PIIX4 transfers at most a word, so a DDR5 module costs 512 reads.
+
+Vendor names come from the library's JEP106 table, generated from JEP106BP and kept internal:
+`JedecManufacturerTable` binds it by name and adds the seven entries the table lacks against
+RAMSPDToolkit's (JEP106BN), Silicon Power among them; all have long names. `ManufacturerBrandResolver`
+resolves SMBIOS module IDs through the same table. A library update that renames the table or adds one
+of the seven fails `JedecManufacturerTableTest`. Tests: `DimmMemoryTest`, `DimmTemperatureConversionTest`,
+`JedecManufacturerTableTest`, `ManufacturerBrandResolverTest`.
 
 ### Intel performance limit reasons
 
