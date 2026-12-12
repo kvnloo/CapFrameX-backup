@@ -450,6 +450,7 @@ namespace CapFrameX.View.OverlayDesignAuthoring
         {
             var (_, tile) = Locate(document, RequirePath(operation));
             var values = RequireObject(operation, "values");
+            var storedHeight = tile["frameHeight"]?.DeepClone();
             foreach (var property in values.Properties())
             {
                 if (property.Name == "path") continue;
@@ -458,6 +459,33 @@ namespace CapFrameX.View.OverlayDesignAuthoring
                 if (property.Value.Type == JTokenType.Null) tile.Remove(property.Name);
                 else tile[property.Name] = property.Value.DeepClone();
             }
+            KeepRunHistoryHeight(tile, values, storedHeight);
+        }
+
+        /// <summary>
+        /// A run history is as tall as its rows, and FromJson moves the tiles below it by the difference
+        /// to the height its tile had. So that height has to stay the stored one: another one would move
+        /// them by a change that never happened (a frameHeight of 60 on a tile of 152 moved them 92 down
+        /// while the tile stayed as it was), and without one they would not follow a change of the rows.
+        /// </summary>
+        private static void KeepRunHistoryHeight(JObject tile, JObject values, JToken storedHeight)
+        {
+            if (values.Property("frameHeight") == null ||
+                !string.Equals(tile["kind"]?.Type == JTokenType.String ? (string)tile["kind"] : null, "runHistory", StringComparison.Ordinal))
+                return;
+            static double? Number(JToken token) =>
+                token != null && (token.Type == JTokenType.Integer || token.Type == JTokenType.Float) ? token.Value<double>() : null;
+            var given = tile["frameHeight"];
+            if (given == null)
+            {
+                // "null recomputes the frame": the rows do that, from the height the tile had.
+                if (storedHeight != null) tile["frameHeight"] = storedHeight;
+                return;
+            }
+            double? wanted = Number(given), stored = Number(storedHeight);
+            if (wanted.HasValue && stored.HasValue && Math.Abs(wanted.Value - stored.Value) < .01) return;
+            throw Error("A run history is as tall as its rows: its frameHeight follows runs, valueSize, showResult and the " +
+                "padding and cannot be set. Leave frameHeight out and change those; the tiles below follow.");
         }
 
         private static void RemoveTile(JObject document, JObject operation)
@@ -998,7 +1026,7 @@ namespace CapFrameX.View.OverlayDesignAuthoring
 
         /// <summary>
         /// The width a tile of its columnSpan takes in the document's columns. Unlike the editor's
-        /// grid-rounded default, two half-width tiles and their gap fit the canvas exactly.
+        /// grid-rounded default, two half-width tiles and their gap fit the canvas.
         /// </summary>
         private static double NaturalWidth(OsdDesignDocument document, OsdDesignTile tile, double available)
         {
@@ -1008,7 +1036,10 @@ namespace CapFrameX.View.OverlayDesignAuthoring
             int span = Math.Clamp(tile.ColumnSpan, 1, Math.Max(1, document.Columns));
             double column = (document.Width - document.Gap * (document.Columns - 1)) / document.Columns;
             double minimum = (tile.Kind == "container" || tile.Kind == "icon" || tile.Kind == "image" ? 8 : 64) + 2 * padding;
-            return Math.Round(Math.Min(available, Math.Max(minimum, column * span + document.Gap * (span - 1))), 3);
+            double width = Math.Min(available, Math.Max(minimum, column * span + document.Gap * (span - 1)));
+            // Rounded down, never up: three columns of a third each rounded up (464 / 3 = 154.667) were,
+            // with their gaps, 0.001 wider than the canvas, and the last column stayed empty.
+            return Math.Floor(width * 1000 + 1e-6) / 1000;
         }
 
         /// <summary>First fit, the way the editor drops a new tile: left to right, then downwards.</summary>

@@ -213,7 +213,9 @@ Kinds:
   session, and a session of more runs shows the latest ones. showResult and showDeviation (default
   true) hide the result row and the deviation column. valueSize (10..72, default 14) is the text
   size. key stays runHistoryTable. On a canvas the tile is exactly as tall as its rows: frameHeight
-  is computed from runs, valueSize and the padding, and a smaller one is refused.
+  is computed from runs, valueSize, showResult and the padding, and the tiles below follow its lower
+  edge when those change. Leave frameHeight out: updateTile refuses another height than the tile
+  has, and in a new tile or a whole document it only says how tall the tile was.
 
 Omitted fields get the editor's defaults: a metric takes label and unit from its reading, a chart
 defaults to frametimes, an icon to Segoe MDL2 Assets.

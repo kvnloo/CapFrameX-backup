@@ -75,6 +75,81 @@ namespace CapFrameX.Test.Integration
         }
 
         [TestMethod]
+        public void EveryColumnIsUsedWhenAColumnIsNoRoundNumberOfUnitsWide()
+        {
+            // (480 - 2 * 8) / 3 = 154.667 rounded up: three columns and their gaps were 0.001 wider than
+            // the canvas, so nothing was placed in the last column.
+            var warnings = new List<string>();
+            var document = OverlayTileDocument.FromJson(JObject.Parse(@"{ ""width"": 480, ""columns"": 3, ""gap"": 8, ""tiles"": [
+                { ""kind"": ""text"", ""text"": ""A"" }, { ""kind"": ""text"", ""text"": ""B"" }, { ""kind"": ""text"", ""text"": ""C"" },
+                { ""kind"": ""text"", ""text"": ""D"", ""columnSpan"": 2 }, { ""kind"": ""text"", ""text"": ""E"" },
+                { ""kind"": ""text"", ""text"": ""F"" }, { ""kind"": ""text"", ""text"": ""G"", ""columnSpan"": 2 } ] }"), "Columns", NoSources, warnings);
+
+            double column = (480 - 2 * 8) / 3.0;
+            var tiles = document.Tiles;
+            foreach (var tile in tiles)
+                Assert.IsTrue(tile.X.Value + tile.FrameWidth.Value <= 480, $"'{tile.Text}' ends at {tile.X + tile.FrameWidth}, past the canvas.");
+            for (int index = 0; index < 3; index++)
+            {
+                Assert.AreEqual(0, tiles[index].Y, $"'{tiles[index].Text}' belongs to the first row.");
+                Assert.AreEqual(index * (column + 8), tiles[index].X.Value, .01, $"'{tiles[index].Text}' takes column {index + 1}.");
+                Assert.AreEqual(column, tiles[index].FrameWidth.Value, .01);
+            }
+            Assert.AreEqual(0, tiles[3].X); Assert.AreEqual(2 * column + 8, tiles[3].FrameWidth.Value, .01, "Two columns and their gap.");
+            Assert.AreEqual(tiles[3].Y, tiles[4].Y, "A single tile fits beside one of two columns.");
+            Assert.AreEqual(2 * (column + 8), tiles[4].X.Value, .01);
+            Assert.AreEqual(0, tiles[5].X); Assert.AreEqual(tiles[5].Y, tiles[6].Y, "And one of two columns beside a single tile.");
+            Assert.AreEqual(column + 8, tiles[6].X.Value, .01);
+            Assert.AreEqual(480, document.Width, "The given canvas width holds its columns.");
+            Assert.AreEqual(0, warnings.Count, string.Join(" ", warnings));
+            string json = document.ToJson();
+            Assert.AreEqual(json, OsdDesignDocument.FromJson(json).ToJson(), "The result must open in the editor unchanged.");
+        }
+
+        [TestMethod]
+        public void ARunHistoryKeepsItsHeightAndTheTilesBelowFollowOnlyItsRows()
+        {
+            var start = OverlayTileDocument.FromJson(JObject.Parse(@"{ ""width"": 320, ""tiles"": [
+                { ""kind"": ""runHistory"", ""columnSpan"": 2 },
+                { ""kind"": ""metric"", ""key"": ""fps"", ""columnSpan"": 2 } ] }"), "Runs", NoSources);
+            double height = start.Tiles[0].FrameHeight.Value, below = start.Tiles[1].Y.Value;
+            Assert.AreEqual(start.RunHistoryFrameHeight(start.Tiles[0]), height, "A run history is as tall as its rows.");
+            Assert.AreEqual(height + start.Gap, below, 1e-6, "The next tile stands a gap below it.");
+            static string Number(double value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+            // Another height is no change of the rows: before, 60 left the tile as tall as it was and
+            // moved every tile below it down by the difference.
+            foreach (double other in new[] { 60, height + 92 })
+            {
+                var error = Assert.ThrowsExactly<OverlayDesignAuthoringException>(() => OverlayTileDocument.ApplyOperations(
+                    OverlayTileDocument.ToJson(start),
+                    JArray.Parse(@"[ { ""op"": ""updateTile"", ""path"": ""0"", ""values"": { ""frameHeight"": " + Number(other) + " } } ]")));
+                StringAssert.Contains(error.Message, "Operation 0 (updateTile)");
+                StringAssert.Contains(error.Message, "frameHeight");
+            }
+
+            // The height the tile has and a height to recompute change nothing.
+            foreach (string same in new[] { Number(height), "null" })
+            {
+                var unchanged = Edit(start, @"[ { ""op"": ""updateTile"", ""path"": ""0"", ""values"": { ""label"": ""Runs"", ""frameHeight"": " + same + " } } ]");
+                Assert.AreEqual("Runs", unchanged.Tiles[0].Label);
+                Assert.AreEqual(height, unchanged.Tiles[0].FrameHeight.Value, 1e-6, $"frameHeight {same} keeps the height.");
+                Assert.AreEqual(below, unchanged.Tiles[1].Y.Value, 1e-6, $"frameHeight {same} moves nothing.");
+            }
+
+            // More runs make the tile taller, and the tile below follows its lower edge, also when the
+            // client sends the old height along or asks for a new one.
+            foreach (string sent in new[] { "", @", ""frameHeight"": " + Number(height), @", ""frameHeight"": null" })
+            {
+                var grown = Edit(start, @"[ { ""op"": ""updateTile"", ""path"": ""0"", ""values"": { ""runs"": 5" + sent + " } } ]");
+                double taller = grown.RunHistoryFrameHeight(grown.Tiles[0]);
+                Assert.IsTrue(taller > height, "Five runs need more room than three.");
+                Assert.AreEqual(taller, grown.Tiles[0].FrameHeight.Value, 1e-6, $"Five runs{sent}.");
+                Assert.AreEqual(below + taller - height, grown.Tiles[1].Y.Value, 1e-6, $"The tile below follows{sent}.");
+            }
+        }
+
+        [TestMethod]
         public void FullWidthIsADocumentFieldTheRendererReads()
         {
             const string tiles = @"""tiles"": [ { ""kind"": ""chart"", ""key"": ""framerates"", ""unit"": ""FPS"" } ]";

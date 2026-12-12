@@ -1010,6 +1010,11 @@ outlier exactly when |Δ| exceeds `OutlierPercentageOverlay` (one run: no deviat
   change, down when it grew and back up when it shrank. Shrinking moves them up only as far as no tile
   above them that stays comes closer than the design's gap. The canvas, or the container (as
   `GrowTileToHeight`), grows when needed; in a flow design the tile's height follows its runs anyway.
+  The MCP tile document fits from the `frameHeight` it is given, so that height has to be the one the
+  tile had: `updateTile` refuses another one and keeps the stored one for `null`
+  (`OverlayTileDocument.KeepRunHistoryHeight`). Until 2026-12-12 a `frameHeight` of 60 on a tile of 152
+  left the tile as it was and moved every tile below it 92 down. In a new tile or a whole document
+  the given height still only says how tall the tile was.
 - **Renderers.** The native widget draws in every CapFrameX renderer and preview; a design with it
   needs the prebuilt core, hooks, Vulkan layers and Controls of this change (older ones reject the
   scene: unknown widget type). Its signature is the payload text, so the hook-free window repaints the
@@ -1017,7 +1022,8 @@ outlier exactly when |Δ| exceeds `OutlierPercentageOverlay` (one run: no deviat
 
 Tests: `RunHistoryTableTest` (payload, `OverlayService` with outlier replacement and aggregation,
 telemetry source), `OverlayRunHistoryTileTest` (reserved room, translation both ways, the gap rule,
-validation, flow designs, styles, MCP document, the renderer's pixels); OSD `design_test`
+validation, flow designs, styles, MCP document, the renderer's pixels), `OverlayTileDocumentTest`
+(`ARunHistoryKeepsItsHeightAndTheTilesBelowFollowOnlyItsRows`); OSD `design_test`
 (`runHistoryTests`, `partial_repaint`).
 
 ### Capture Session starter
@@ -1504,7 +1510,10 @@ unrelated edits.
   `OsdSourceGroup` key fills a group's members, and a key that ends in a CPU core type
   (`device|family|unit|P`, as the editor's reading picker stores it) takes the members of that type
   alone. The source catalog names a reading's `coreType` and a family's `coreTypes` (only when it has
-  several, as the picker). Omitted canvas frames are laid out by column.
+  several, as the picker). Omitted canvas frames are laid out by column. A column's width is rounded
+  down to a thousandth (`NaturalWidth`): rounded up, three columns of 154.667 and their gaps were
+  0.001 wider than a canvas of 480 with a gap of 8, and nothing was placed in the last column (until
+  2026-12-12; `EveryColumnIsUsedWhenAColumnIsNoRoundNumberOfUnitsWide`).
 - **Edit operations** (`OverlayTileDocument.ApplyOperations`, names in `OperationNames`): `setDocument`,
   `addTile`, `updateTile`, `removeTile`, `moveTile`, `duplicateTile` and `resetColors` change the tile
   document's JSON. The editor's commands run on its model (`ModelOperations`, since 2026-12-12): the
